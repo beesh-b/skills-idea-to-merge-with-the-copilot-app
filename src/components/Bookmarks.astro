@@ -34,12 +34,25 @@
     <button id="clear-all" type="button" class="clear">Clear all</button>
   </div>
 
+  <div id="search-controls" class="search" hidden>
+    <label for="bookmark-search">Search saved bookmarks</label>
+    <input
+      id="bookmark-search"
+      type="search"
+      autocomplete="off"
+      aria-describedby="search-hint search-status"
+    />
+    <p id="search-hint" class="hint">Search by original URL or generated slug.</p>
+    <p id="search-status" class="search-status" role="status" aria-live="polite" aria-atomic="true"></p>
+  </div>
+
   <ul id="bookmark-list" aria-label="Saved bookmarks" aria-live="polite"></ul>
 </section>
 
 <script>
   import {
     createSlug,
+    filterBookmarks,
     formatBookmark,
     loadBookmarks,
     normalizeUrl,
@@ -52,6 +65,9 @@
   const list = document.getElementById('bookmark-list');
   const emptyState = document.getElementById('empty-state');
   const listHeader = document.getElementById('list-header');
+  const searchControls = document.getElementById('search-controls');
+  const searchInput = document.getElementById('bookmark-search');
+  const searchStatus = document.getElementById('search-status');
   const status = document.getElementById('bookmark-status');
   let bookmarks: Bookmark[] = [];
 
@@ -70,10 +86,12 @@
   }
 
   function renderBookmarks() {
-    if (!list || !emptyState || !listHeader) return;
+    if (!list || !emptyState || !listHeader || !searchControls || !searchStatus) return;
     list.replaceChildren();
 
-    for (const bookmark of bookmarks) {
+    const query = searchInput instanceof HTMLInputElement ? searchInput.value : '';
+    const matchingBookmarks = filterBookmarks(bookmarks, query);
+    for (const bookmark of matchingBookmarks) {
       const item = document.createElement('li');
       item.className = 'bookmark';
       item.setAttribute('aria-label', formatBookmark(bookmark));
@@ -114,6 +132,14 @@
     const hasBookmarks = bookmarks.length > 0;
     emptyState.hidden = hasBookmarks;
     listHeader.hidden = !hasBookmarks;
+    searchControls.hidden = !hasBookmarks;
+    searchStatus.textContent = !hasBookmarks
+      ? ''
+      : matchingBookmarks.length === 0
+        ? `No bookmarks match "${query.trim()}".`
+        : query.trim()
+          ? `Showing ${matchingBookmarks.length} matching ${matchingBookmarks.length === 1 ? 'bookmark' : 'bookmarks'}.`
+          : `Showing all ${bookmarks.length} saved ${bookmarks.length === 1 ? 'bookmark' : 'bookmarks'}.`;
   }
 
   try {
@@ -122,6 +148,8 @@
     showStatus('Browser storage is unavailable. Bookmarks may not persist.');
   }
   renderBookmarks();
+
+  searchInput?.addEventListener('input', renderBookmarks);
 
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -190,6 +218,12 @@
   .bookmark-manager :global(.bookmark .url) { color: inherit; }
   .bookmark-manager :global(.separator) { white-space: pre; color: var(--muted); }
   .bookmark-manager :global(.bookmark .slug) { font-family: var(--font-body); }
+
+  .search { margin: 1rem 0; }
+  .search label { display: block; margin-bottom: 0.35rem; }
+  .search input { width: 100%; }
+  .search .hint { margin: 0.35rem 0; }
+  .search-status { min-height: 1.25em; margin: 0; color: var(--muted); font-size: 0.8rem; }
 
   @media (max-width: 32rem) {
     .bookmark-manager { padding: 1.1rem; }

@@ -53,6 +53,16 @@ export function loadBookmarks(storedValue: string | null): Bookmark[] {
   }
 }
 
+export function filterBookmarks(bookmarks: readonly Bookmark[], query: string): Bookmark[] {
+  const normalizedQuery = query.trim().toLowerCase();
+  if (!normalizedQuery) return [...bookmarks];
+
+  return bookmarks.filter((bookmark) =>
+    bookmark.url.toLowerCase().includes(normalizedQuery) ||
+    bookmark.slug.toLowerCase().includes(normalizedQuery),
+  );
+}
+
 export function createSlug(bookmarks: Bookmark[]): string {
   let slug: string;
   do {
