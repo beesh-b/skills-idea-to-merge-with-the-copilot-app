@@ -27,6 +27,21 @@
   <p class="hint">You can paste a link with or without <code>https://</code>.</p>
   <p id="bookmark-status" class="status" role="status" aria-live="polite"></p>
 
+  <div class="backup-controls" aria-label="Bookmark backup">
+    <button id="export-bookmarks" type="button">Export JSON</button>
+    <div class="import-control">
+      <label for="import-bookmarks">Import JSON backup</label>
+      <input
+        id="import-bookmarks"
+        name="import-bookmarks"
+        type="file"
+        accept="application/json,.json"
+        aria-describedby="import-hint"
+      />
+      <p id="import-hint" class="hint">Importing validates the whole file before saved bookmarks change.</p>
+    </div>
+  </div>
+
   <p id="empty-state" class="empty">No bookmarks yet — your next great find can go here.</p>
 
   <div id="list-header" hidden>
@@ -52,10 +67,15 @@
 <script>
   import {
     createSlug,
+    countNewImportedUrls,
     filterBookmarks,
     formatBookmark,
     loadBookmarks,
     normalizeUrl,
+    mergeBookmarkBackup,
+    parseBookmarkBackup,
+    serializeBookmarks,
+    writeBookmarks,
     type Bookmark,
   } from '../lib/bookmarks';
 
@@ -75,12 +95,13 @@
     if (status) status.textContent = message;
   }
 
-  function persistBookmarks() {
+  function persistBookmarks(nextBookmarks: readonly Bookmark[]) {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(bookmarks));
+      const result = writeBookmarks(localStorage, storageKey, nextBookmarks);
+      if (!result.ok) throw result.error;
       return true;
     } catch {
-      showStatus('Your browser could not save this bookmark. Check your storage settings and try again.');
+      showStatus('Browser storage could not be updated. Existing bookmarks were kept unchanged. Check storage settings and try again.');
       return false;
     }
   }
@@ -165,19 +186,66 @@
       return;
     }
 
-    bookmarks.push({ url, slug: createSlug(bookmarks) });
+    const nextBookmarks = [...bookmarks, { url, slug: createSlug(bookmarks) }];
+    if (!persistBookmarks(nextBookmarks)) return;
+    bookmarks = nextBookmarks;
     renderBookmarks();
-    const saved = persistBookmarks();
     input.value = '';
     input.focus();
-    if (saved) showStatus('Bookmark saved.');
+    showStatus('Bookmark saved.');
   });
 
   document.getElementById('clear-all')?.addEventListener('click', () => {
     if (!window.confirm('Clear all saved bookmarks?')) return;
+    if (!persistBookmarks([])) return;
     bookmarks = [];
     renderBookmarks();
-    persistBookmarks();
+    showStatus('All bookmarks cleared.');
+  });
+
+  document.getElementById('export-bookmarks')?.addEventListener('click', () => {
+    try {
+      const blob = new Blob([serializeBookmarks(bookmarks)], { type: 'application/json' });
+      const downloadUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = 'mona-bookmarks.json';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+      showStatus(`Exported ${bookmarks.length} ${bookmarks.length === 1 ? 'bookmark' : 'bookmarks'}.`);
+    } catch {
+      showStatus('Could not create the JSON export. Try again.');
+    }
+  });
+
+  document.getElementById('import-bookmarks')?.addEventListener('change', async (event) => {
+    if (!(event.target instanceof HTMLInputElement)) return;
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const json = await file.text();
+      const imported = parseBookmarkBackup(json);
+      const merged = mergeBookmarkBackup(bookmarks, imported);
+      if (!persistBookmarks(merged)) {
+        event.target.value = '';
+        return;
+      }
+      const addedCount = countNewImportedUrls(bookmarks, imported);
+      bookmarks = merged;
+      renderBookmarks();
+      event.target.value = '';
+      showStatus(
+        `Import complete. ${addedCount} ${addedCount === 1 ? 'bookmark' : 'bookmarks'} added; duplicates and slug collisions resolved.`,
+      );
+    } catch (error) {
+      event.target.value = '';
+      showStatus(
+        error instanceof Error
+          ? `Import failed: ${error.message} Existing bookmarks were kept unchanged.`
+          : 'Import failed: The backup could not be read. Existing bookmarks were kept unchanged.',
+      );
+    }
   });
 </script>
 
@@ -212,6 +280,17 @@
   .hint code { font-family: var(--font-body); }
   .status { min-height: 1.25em; margin: 0 0 0.75rem; color: var(--accent); font-size: 0.8rem; }
   .status:empty { display: none; }
+  .backup-controls {
+    display: flex;
+    align-items: end;
+    gap: 1rem;
+    margin: 0.75rem 0 1rem;
+  }
+  .backup-controls > button { flex: 0 0 auto; }
+  .import-control { flex: 1 1 16rem; min-width: 0; }
+  .import-control label { display: block; margin-bottom: 0.35rem; }
+  .import-control input { width: 100%; }
+  .import-control .hint { margin: 0.35rem 0 0; }
   .bookmark-manager :global(.bookmark) {
     background: color-mix(in srgb, Canvas 70%, transparent);
   }
